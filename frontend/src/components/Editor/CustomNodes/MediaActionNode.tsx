@@ -36,7 +36,7 @@ const MediaActionNode: React.FC<NodeProps<MediaActionNodeData>> = ({ data, selec
 
       <div className={styles.nodeHeader} style={{ backgroundColor: data.color || '#10b981' }}>
         <span className={styles.nodeIcon}>{getMediaIcon(data.mediaType)}</span>
-        <span className={styles.nodeTitle}>Медиа</span>
+        <span className={styles.nodeTitle}>Отправить файл</span>
       </div>
 
       <div className={styles.nodeContent}>

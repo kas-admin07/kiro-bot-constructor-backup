@@ -1,4 +1,5 @@
 {
+  "$schema": "../../.kiro/config_schema.json",
   "name": "Простой тестовый бот",
   "description": "Базовый бот для тестирования с командой /start",
   "version": "1.0.0",

@@ -1,7 +1,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 const NodeProcessor = require('./NodeProcessor');
-const VisualSchemaConverter = require('./VisualSchemaConverter');
+const ExecutionEngine = require('./ExecutionEngine');
 const Logger = require('./Logger');
 const MessengerAdapterFactory = require('./MessengerAdapterFactory');
 
@@ -13,11 +13,11 @@ class BotRuntime {
     this.activeBots = new Map(); // Map<botId, MessengerAdapter>
     this.botConfigs = new Map(); // Map<botId, botConfig>
     this.nodeProcessors = new Map(); // Map<botId, NodeProcessor>
+    this.executionEngines = new Map(); // Map<botId, ExecutionEngine> - НОВОЕ
     this.webhookUrl = process.env.WEBHOOK_URL || 'https://your-domain.com';
     this.usePolling = process.env.USE_POLLING !== 'false';
     this.botsDir = path.join(__dirname, '..', 'data', 'bots');
     this.schemasDir = path.join(__dirname, '..', 'data', 'visual_schemas');
-    this.schemaConverter = new VisualSchemaConverter();
     this.logger = new Logger();
     this.healthCheckInterval = null;
     this.healthCheckIntervalMs = 30 * 60 * 1000; // 30 минут
@@ -106,11 +106,21 @@ class BotRuntime {
         throw new Error(`Не удалось запустить ${botConfig.messengerType} бота`);
       }
 
-      // Сохраняем адаптер и конфигурацию
+      // Создаем ExecutionEngine для бота
+      const botInstance = {
+        id: botId,
+        config: botConfig,
+        bot: adapter.bot || adapter, // Telegram bot instance
+        adapter: adapter
+      };
+      const executionEngine = new ExecutionEngine(botInstance);
+
+      // Сохраняем адаптер, конфигурацию и движок выполнения
       this.activeBots.set(botId, adapter);
       this.botConfigs.set(botId, botConfig);
+      this.executionEngines.set(botId, executionEngine);
 
-      console.log(`✅ ${botConfig.messengerType.toUpperCase()} бот ${botConfig.name} (${botId}) загружен`);
+      console.log(`✅ ${botConfig.messengerType.toUpperCase()} бот ${botConfig.name} (${botId}) загружен с ExecutionEngine`);
       return adapter;
     } catch (error) {
       console.error(`Ошибка загрузки бота ${botId}:`, error.message);
@@ -643,8 +653,8 @@ class BotRuntime {
       
       console.log(`📊 Загружена визуальная схема с ${schema.nodes?.length || 0} узлами и ${schema.connections?.length || 0} соединениями`);
       
-      // Конвертируем визуальную схему в исполняемую конфигурацию
-      const executableConfig = this.schemaConverter.convertToExecutable(schema);
+      // Схема уже в новом формате, конвертация не нужна
+      const executableConfig = schema;
       
       // Обновляем конфигурацию бота
       botConfig.configuration = executableConfig;
@@ -719,8 +729,8 @@ class BotRuntime {
         return false;
       }
       
-      // Конвертируем схему в исполняемую логику
-      const executableSchema = this.schemaConverter.convertToExecutable(schema);
+      // Схема уже в новом формате, конвертация не нужна
+      const executableSchema = schema;
       
       // Обновляем конфигурацию бота
       const botPath = path.join(this.botsDir, userId, `${botId}.json`);
@@ -808,8 +818,13 @@ class BotRuntime {
       // Обновляем статистику адаптера
       adapter.updateStats('messagesReceived');
 
-      // Проверяем, использует ли бот NodeProcessor (для визуальных схем)
-      if (botConfig.useNodeProcessor) {
+      // Проверяем, есть ли ExecutionEngine для бота
+      const executionEngine = this.executionEngines.get(botId);
+      if (executionEngine) {
+        // Используем новый ExecutionEngine на основе ключей
+        await this.processMessageWithExecutionEngine(botId, message, executionEngine);
+      } else if (botConfig.useNodeProcessor) {
+        // Используем NodeProcessor (для старых визуальных схем)
         await this.processMessageWithNodeProcessor(botId, message);
       } else {
         // Используем старый метод обработки
@@ -850,6 +865,48 @@ class BotRuntime {
       if (await this.checkTrigger(trigger, message)) {
         await this.executeNode(botConfig, trigger, message);
       }
+    }
+  }
+
+  /**
+   * Обработка сообщений с помощью ExecutionEngine (новый метод на основе ключей)
+   * @param {string} botId - ID бота
+   * @param {Object} message - Сообщение
+   * @param {ExecutionEngine} executionEngine - Движок выполнения
+   */
+  async processMessageWithExecutionEngine(botId, message, executionEngine) {
+    try {
+      this.logger.info('Обработка сообщения через ExecutionEngine', {
+        botId,
+        userId: message.from?.id,
+        messageType: message.type || 'text'
+      });
+
+      // Запускаем выполнение схемы
+      const result = await executionEngine.executeWorkflow(message);
+      
+      if (!result.success) {
+        this.logger.error('Ошибка выполнения схемы', {
+          botId,
+          error: result.error,
+          userId: message.from?.id
+        });
+      } else {
+        this.logger.info('Схема выполнена успешно', {
+          botId,
+          userId: message.from?.id,
+          executionId: result.executionId
+        });
+      }
+
+      return result;
+    } catch (error) {
+      this.logger.error('Ошибка в processMessageWithExecutionEngine', {
+        botId,
+        error: error.message,
+        userId: message.from?.id
+      });
+      throw error;
     }
   }
 }

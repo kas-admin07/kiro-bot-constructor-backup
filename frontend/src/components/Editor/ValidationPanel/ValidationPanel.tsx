@@ -3,6 +3,7 @@ import { Node, Edge, useReactFlow } from 'reactflow';
 import { SchemaValidator, ValidationResult, ValidationError } from '../../../utils/SchemaValidator';
 import { AutoFixer } from '../../../utils/AutoFixer';
 import { TemplateResolver } from '../../../utils/TemplateResolver';
+import { getErrorCategory, getErrorIcon } from '../../../utils/errorTranslations';
 // import { BaseNode } from '../../../types/nodes';
 import styles from './ValidationPanel.module.css';
 
@@ -341,6 +342,9 @@ const ValidationPanel: React.FC<ValidationPanelProps> = ({
                         onClick={() => handleErrorClick(warning)}
                       >
                         <div className={styles.issueMessage}>
+                          <span className={styles.issueIcon}>
+                            {getErrorIcon(getErrorCategory(warning.message))}
+                          </span>
                           {warning.message}
                         </div>
                         {warning.nodeId && (

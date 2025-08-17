@@ -87,6 +87,13 @@ class TokenManager {
     }
 
     /**
+     * Проверяет уникальность токена
+     */
+    checkTokenUniqueness(token) {
+        return !this.isTokenUsed(token);
+    }
+
+    /**
      * Валидирует токен через Telegram API
      */
     async validateTelegramToken(token) {

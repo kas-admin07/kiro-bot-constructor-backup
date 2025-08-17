@@ -4,7 +4,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Environment variables
+# Environment variables (содержат токены)
 .env
 .env.local
 .env.development.local
@@ -47,6 +47,44 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+# Сессии и временные файлы (конфиденциальные данные)
+sessions/
+*.session
+*.session-journal
+
+# Конфигурационные файлы с API ключами и токенами (устарело - используем .env)
+config/secrets.json
+config/api_keys.json
+
+# Python кэш и виртуальные окружения
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Резервные копии и временные файлы
+*.tmp
+*.temp
+*.bak
+*.backup
+*.db.backup
+*.sqlite.backup
+
+# Сертификаты и ключи
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Данные пользователей (если содержат личную информацию)
+data/users/
+data/private/
 
 # Process manager files
 ecosystem.config.js

@@ -36,7 +36,7 @@ const TextConditionNode: React.FC<NodeProps<TextConditionNodeData>> = ({ data, s
 
       <div className={styles.nodeHeader} style={{ backgroundColor: data.color || '#f59e0b' }}>
         <span className={styles.nodeIcon}>{data.icon || '📝'}</span>
-        <span className={styles.nodeTitle}>Текст</span>
+        <span className={styles.nodeTitle}>Проверка текста</span>
       </div>
       
       <div className={styles.nodeContent}>

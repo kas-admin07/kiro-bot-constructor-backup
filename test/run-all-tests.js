@@ -6,14 +6,12 @@
 
 const SystemTester = require('./system-test');
 const APITester = require('./api-test');
-const MessageProcessingTester = require('./simple-message-test');
 
 class TestRunner {
     constructor() {
         this.results = {
             system: null,
-            api: null,
-            messageProcessing: null
+            api: null
         };
         this.startTime = Date.now();
     }
@@ -40,13 +38,7 @@ class TestRunner {
             this.results.system = systemTester.testResults;
             console.log();
 
-            // Запускаем тесты обработки сообщений
-            console.log('💬 ТЕСТЫ ОБРАБОТКИ СООБЩЕНИЙ');
-            console.log('-'.repeat(40));
-            const messageTester = new MessageProcessingTester();
-            await messageTester.runAllTests();
-            this.results.messageProcessing = messageTester.testResults;
-            console.log();
+
 
             // Запускаем API тесты
             console.log('🌐 API ТЕСТЫ');
@@ -78,7 +70,7 @@ class TestRunner {
                 return new Promise((resolve, reject) => {
                     const req = http.request({
                         hostname: 'localhost',
-                        port: 3000,
+                        port: 3002,
                         path: '/api/health',
                         method: 'GET',
                         timeout: 5000

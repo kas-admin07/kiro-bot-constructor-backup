@@ -43,13 +43,24 @@ echo [%time%] Проверка предыдущих экземпляров...
 
 :: Проверяем, занят ли порт 3002
 echo [%time%] Проверка порта 3002...
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr :3002') do (
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr :3002 2^>nul') do (
     set "PORT_PID=%%a"
     if not "!PORT_PID!"=="" (
         echo [%time%] Найден процесс на порту 3002 с PID: !PORT_PID!, завершаем...
         taskkill /PID !PORT_PID! /F >nul 2>&1
-        timeout /t 2 >nul
+        echo [%time%] Ожидание освобождения порта...
+        timeout /t 3 >nul
     )
+)
+
+:: Дополнительная проверка освобождения порта
+netstat -ano | findstr :3002 >nul 2>&1
+if not errorlevel 1 (
+    echo [%time%] Порт 3002 все еще занят, попытка принудительного завершения...
+    for /f "tokens=5" %%a in ('netstat -ano ^| findstr :3002') do (
+        taskkill /PID %%a /F >nul 2>&1
+    )
+    timeout /t 2 >nul
 )
 
 :: Дополнительная очистка PID файла

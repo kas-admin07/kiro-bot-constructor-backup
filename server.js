@@ -1,3 +1,12 @@
+/**
+ * @fileindex 01.01.01
+ * @module Server
+ * @description Главный файл Express сервера Bot Constructor
+ * @version 2.0
+ * @author Kiro AI Assistant
+ * @see docs/01-backend/01-architecture/02-server-setup.md
+ */
+
 const express = require('express');
 const cors = require('cors');
 const bodyParser = require('body-parser');
@@ -57,15 +66,20 @@ app.use(express.static(path.join(__dirname, 'public', 'dist'), {
     if (path.endsWith('.css')) {
       res.setHeader('Content-Type', 'text/css');
     }
+    // Отключаем кеширование для разработки
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
   }
 }));
-// Статическая раздача старых файлов (основная)
-app.use(express.static(path.join(__dirname, 'public')));
-// Статическая раздача старых файлов (для совместимости API)
-app.use('/legacy', express.static(path.join(__dirname, 'public')));
+// Статическая раздача данных для API
 app.use('/data', express.static(path.join(__dirname, 'data')));
 
-// Создание структуры папок для данных
+/**
+ * @index 01.01.01.01
+ * @function createDataDirectories
+ * @description Создание структуры папок для данных приложения
+ */
 const createDataDirectories = () => {
   const directories = [
     './data',
@@ -84,7 +98,15 @@ const createDataDirectories = () => {
   });
 };
 
-// Middleware для обработки ошибок
+/**
+ * @index 01.01.01.02
+ * @function errorHandler
+ * @description Middleware для централизованной обработки ошибок
+ * @param {Error} err - Объект ошибки
+ * @param {Request} req - HTTP запрос
+ * @param {Response} res - HTTP ответ
+ * @param {Function} next - Следующий middleware
+ */
 const errorHandler = (err, req, res, next) => {
   console.error('Ошибка:', err.stack);
 
@@ -146,11 +168,13 @@ app.use('/api/templates', templatesRoutes);
 app.use('/api/visual-schemas', visualSchemasRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/performance', require('./routes/performance'));
+app.use('/api/canvas-log', require('./routes/canvas-log'));
 // app.use('/api/help', require('./routes/help')); // Отключено
 app.use('/api/logs', require('./routes/logs'));
 app.use('/api/debug', require('./routes/debug'));
 app.use('/api/bots', require('./routes/platforms'));
 app.use('/api/export', require('./routes/export'));
+app.use('/api/node-dictionary', require('./routes/node-dictionary'));
 
 app.use('/api/deployment', deploymentRoutes);
 app.use('/webhook', webhooksRoutes);
@@ -216,65 +240,33 @@ app.get('/api/health', (req, res) => {
 // Подключение middleware для обработки ошибок (только для API)
 app.use('/api/*', errorHandler);
 
-// Специальные маршруты для отладки
-app.get('/debug.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'dist', 'debug.html'));
+// Отладочные страницы удалены - используется React приложение
+
+// API для логирования отладочной информации
+app.post('/api/debug-log', (req, res) => {
+  const debugInfo = req.body;
+  const logEntry = `=== DEBUG LOG ${debugInfo.timestamp} ===
+Bot Name: ${debugInfo.botName}
+Bot ID (URL): ${debugInfo.botIdFromUrl}
+Bot ID (Data): ${debugInfo.botIdFromData}
+Config Nodes: ${debugInfo.configNodes}
+Config Connections: ${debugInfo.configConnections}
+Config Edges: ${debugInfo.configEdges}
+Legacy Format: ${debugInfo.isLegacy}
+Use New Format: ${debugInfo.useNewFormat}
+=====================================
+
+`;
+
+  // Перезаписываем файл debug.log (не добавляем)
+  require('fs').writeFileSync(path.join(__dirname, 'debug.log'), logEntry);
+
+  res.json({ success: true });
 });
 
-app.get('/legacy/*', (req, res, next) => {
-  // Уже обработано выше через express.static
-  next();
-});
+// Старые системные страницы удалены - используется React приложение
 
-// Исключения для тестовых страниц и статических файлов
-app.get('/minimal-test.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'minimal-test.html'));
-});
-
-app.get('/basic-test.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'basic-test.html'));
-});
-
-app.get('/js-test.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'js-test.html'));
-});
-
-app.get('/simple-test.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'simple-test.html'));
-});
-
-app.get('/js-debug.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'js-debug.html'));
-});
-
-app.get('/interface-test.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'interface-test.html'));
-});
-
-app.get('/index-fixed.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index-fixed.html'));
-});
-
-app.get('/old-interface.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
-
-app.get('/react-debug.html', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'react-debug.html'));
-});
-
-// Главный маршрут - React приложение
-app.get('*', (req, res) => {
-  // Исключаем API маршруты и статические файлы
-  if (req.path.startsWith('/api/') ||
-    req.path.startsWith('/assets/') ||
-    req.path.includes('.')) {
-    return res.status(404).send('Not found');
-  }
-
-  // Отправляем React приложение
-  res.sendFile(path.join(__dirname, 'public', 'dist', 'index.html'));
-});
+// Главный маршрут - React приложение (будет добавлен после startServer)
 
 // Запуск сервера
 const startServer = async () => {
@@ -297,9 +289,8 @@ const startServer = async () => {
 
 // React Router - catch-all для SPA
 app.get('*', (req, res) => {
-  // Исключаем API роуты
+  // Исключаем API роуты и системные файлы
   if (req.path.startsWith('/api/') ||
-    req.path.startsWith('/legacy/') ||
     req.path.startsWith('/data/') ||
     req.path.includes('.')) {
     return res.status(404).json({ error: 'Not found' });

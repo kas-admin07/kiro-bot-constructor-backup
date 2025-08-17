@@ -17,7 +17,7 @@ const CommandTriggerNode: React.FC<NodeProps<CommandTriggerNodeData>> = ({ data,
     <div className={`${styles.customNode} ${styles.triggerNode} ${styles.commandTriggerNode} ${selected ? styles.selected : ''}`}>
       <div className={styles.nodeHeader} style={{ backgroundColor: data.color || '#3b82f6' }}>
         <span className={styles.nodeIcon}>{data.icon || '⚡'}</span>
-        <span className={styles.nodeTitle}>Команда</span>
+        <span className={styles.nodeTitle}>Команда бота</span>
       </div>
       
       <div className={styles.nodeContent}>

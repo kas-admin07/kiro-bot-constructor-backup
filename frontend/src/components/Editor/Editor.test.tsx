@@ -148,12 +148,12 @@ describe('Editor Integration', () => {
     });
   });
 
-  it('integrates with NodeLibrary for adding nodes', () => {
+  it('integrates with UnifiedNodePanel for adding nodes', () => {
     renderEditor();
 
-    // Should show NodeLibrary
-    expect(screen.getByText('Библиотека узлов')).toBeInTheDocument();
-    expect(screen.getByText('Триггеры')).toBeInTheDocument();
+    // Should show UnifiedNodePanel instead of NodeLibrary
+    expect(screen.getByText('Узлы')).toBeInTheDocument();
+    expect(screen.getByText('СТАРТ И ТРИГГЕРЫ')).toBeInTheDocument();
     
     // Should show PropertyPanel
     expect(screen.getByText('Выберите узел')).toBeInTheDocument();

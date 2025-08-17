@@ -25,7 +25,7 @@ const IntegrationNode: React.FC<NodeProps<IntegrationNodeData>> = ({ data, selec
 
       <div className={styles.nodeHeader} style={{ backgroundColor: data.color || '#f97316' }}>
         <span className={styles.nodeIcon}>{data.icon || '🔗'}</span>
-        <span className={styles.nodeTitle}>Интеграция</span>
+        <span className={styles.nodeTitle}>HTTP запрос</span>
       </div>
       
       <div className={styles.nodeContent}>

@@ -1,244 +1,215 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect, Suspense } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import ReactFlow, {
-  addEdge,
-  useNodesState,
-  useEdgesState,
-  Controls,
-  MiniMap,
-  Background,
-  BackgroundVariant,
+import type { Node, Edge } from 'reactflow';
 
-} from 'reactflow';
-import type { Node, Edge, Connection } from 'reactflow';
-import 'reactflow/dist/style.css';
-
-import NodeLibrary from './NodeLibrary/NodeLibrary';
-import PropertyPanel from './PropertyPanel/PropertyPanel';
-import ValidationPanel from './ValidationPanel/ValidationPanel';
-import { nodeTypes } from './CustomNodes';
-import { validateConnection } from '../../utils/nodeValidation';
-import { SchemaValidator } from '../../utils/SchemaValidator';
-import { convertLegacyToReactFlow, isLegacyFormat } from '../../utils/dataConverter';
 import { useApp } from '../../context/AppContext';
 import { useSaveStatus } from '../../hooks/useSaveStatus';
+import { useNotifications } from '../Notifications/NotificationSystem';
+import { useSaveOperation } from '../../hooks/useAsyncOperation';
+import { InlineSpinner } from '../LoadingSpinner/LoadingSpinner';
+import { SchemaValidator } from '../../utils/SchemaValidator';
+import DataAdapter from './ModuleIntegration/DataAdapter';
 import styles from './Editor.module.css';
 
-const initialNodes: Node[] = [
-  {
-    id: '1',
-    type: 'trigger-message',
-    data: {
-      label: 'Сообщение',
-      triggerType: 'text',
-      icon: '📨',
-      color: '#3b82f6'
-    },
-    position: { x: 100, y: 100 },
-  },
-];
+// Ленивая загрузка IntegratedEditor для оптимизации
+const IntegratedEditor = React.lazy(() => import('./ModuleIntegration/IntegratedEditor'));
 
-const initialEdges: Edge[] = [];
+// Компонент Error Boundary для IntegratedEditor
+class IntegratedEditorErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; error?: Error }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('IntegratedEditor Error:', error, errorInfo);
+    // Здесь можно добавить отправку ошибки в систему мониторинга
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className={styles.errorFallback}>
+          <h3>Произошла ошибка в редакторе</h3>
+          <p>Попробуйте перезагрузить страницу. Если проблема повторится, обратитесь к администратору.</p>
+          <button 
+            onClick={() => window.location.reload()}
+            className={styles.reloadButton}
+          >
+            Перезагрузить страницу
+          </button>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
 
 const Editor: React.FC = () => {
   const { botId } = useParams<{ botId?: string }>();
   const { state, fetchBot } = useApp();
   const { saveStatus, saveMessage, saveBot } = useSaveStatus();
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
-  const [isValidationPanelVisible, setIsValidationPanelVisible] = useState(false);
-
-  // const [validationResult, setValidationResult] = useState<{ errors: any[], warnings: any[] }>({ errors: [], warnings: [] });
-  const reactFlowWrapper = useRef<HTMLDivElement>(null);
-  const [reactFlowInstance, setReactFlowInstance] = useState<any>(null);
+  const { showError, showWarning, showSuccess } = useNotifications();
+  const { isLoading: isSaving, save } = useSaveOperation();
+  
+  // Состояние для IntegratedEditor
+  const [initialNodes, setInitialNodes] = useState<Node[]>([]);
+  const [initialEdges, setInitialEdges] = useState<Edge[]>([]);
+  const [currentNodes, setCurrentNodes] = useState<Node[]>([]);
+  const [currentEdges, setCurrentEdges] = useState<Edge[]>([]);
+  const [isDataLoaded, setIsDataLoaded] = useState(false);
 
   // Загружаем бота при монтировании компонента
-  React.useEffect(() => {
+  useEffect(() => {
     if (botId) {
       fetchBot(botId);
     }
   }, [botId, fetchBot]);
 
-  // Обновляем узлы и ребра когда загружается бот
-  React.useEffect(() => {
-    if (state.currentBot?.configuration) {
-      // Проверяем, является ли конфигурация старым форматом
-      if (isLegacyFormat(state.currentBot.configuration)) {
-        // Конвертируем из старого формата
-        const { nodes: convertedNodes, edges: convertedEdges } = convertLegacyToReactFlow(state.currentBot.configuration);
-        setNodes(convertedNodes);
-        setEdges(convertedEdges);
-      } else {
-        // Используем новый формат как есть
-        if (state.currentBot.configuration.nodes) {
-          setNodes(state.currentBot.configuration.nodes);
+  // Обработка загрузки данных бота с использованием DataAdapter
+  useEffect(() => {
+    if (state.currentBot?.configuration && !isDataLoaded) {
+      try {
+        console.log('Загрузка данных бота:', state.currentBot.name);
+        
+        // Проверяем и исправляем поврежденные данные
+        const { repairedData, repairs } = DataAdapter.repairBotData(state.currentBot.configuration);
+        
+        if (repairs.length > 0) {
+          console.log('Исправлены данные бота:', repairs);
+          showWarning('Данные исправлены', `Автоматически исправлено ${repairs.length} проблем в данных бота`);
         }
-        if (state.currentBot.configuration.edges) {
-          setEdges(state.currentBot.configuration.edges);
+
+        // Мигрируем данные если необходимо
+        const { migratedData, migrations } = DataAdapter.migrateBotData(repairedData);
+        
+        if (migrations.length > 0) {
+          console.log('Мигрированы данные бота:', migrations);
+          showSuccess('Данные обновлены', `Данные бота обновлены до новой версии (${migrations.length} изменений)`);
         }
+
+        // Валидируем данные
+        const validation = DataAdapter.validateBotData(migratedData);
+        if (!validation.isValid) {
+          console.error('Ошибки валидации:', validation.errors);
+          showError('Ошибки в данных', validation.errors.join('\n'));
+          return;
+        }
+
+        // Конвертируем в формат IntegratedEditor
+        const { nodes, edges } = DataAdapter.convertToIntegratedFormat(migratedData);
+        
+        // Применяем данные модулей если есть
+        const moduleData = (state.currentBot.configuration as any).moduleData;
+        const { nodes: finalNodes, edges: finalEdges } = DataAdapter.applyModuleData(nodes, edges, moduleData);
+        
+        setInitialNodes(finalNodes);
+        setInitialEdges(finalEdges);
+        setCurrentNodes(finalNodes);
+        setCurrentEdges(finalEdges);
+        setIsDataLoaded(true);
+        
+        console.log(`Загружена схема бота: ${finalNodes.length} узлов, ${finalEdges.length} стрелок`);
+        
+      } catch (error) {
+        console.error('Ошибка при загрузке схемы бота:', error);
+        showError('Ошибка загрузки', 'Не удалось загрузить схему бота. Проверьте консоль для деталей.');
       }
     }
-  }, [state.currentBot, setNodes, setEdges]);
+  }, [state.currentBot, isDataLoaded, showError, showWarning, showSuccess]);
 
-  // Автоматически показываем панель валидации при наличии ошибок
-  React.useEffect(() => {
-    const validator = new SchemaValidator(nodes, edges);
-    const result = validator.validate();
-    // setValidationResult(result);
-    
-    if (result.errors.length > 0 && !isValidationPanelVisible) {
-      setIsValidationPanelVisible(true);
+  // Обработчики для IntegratedEditor
+  const handleNodesChange = useCallback((nodes: Node[]) => {
+    setCurrentNodes(nodes);
+  }, []);
+
+  const handleEdgesChange = useCallback((edges: Edge[]) => {
+    setCurrentEdges(edges);
+  }, []);
+
+  const handleSave = useCallback(async (data?: any) => {
+    if (!botId) {
+      showError('Ошибка сохранения', 'Не указан идентификатор бота');
+      return;
     }
-  }, [nodes, edges, isValidationPanelVisible]);
 
-  const onConnect = useCallback(
-    (params: Connection) => {
-      const validation = validateConnection(params, nodes);
-      if (validation.valid) {
-        setEdges((eds) => addEdge(params, eds));
-      } else {
-        alert(`Невозможно создать соединение: ${validation.reason}`);
-      }
-    },
-    [setEdges, nodes]
-  );
+    try {
+      // Используем текущие данные из IntegratedEditor или переданные данные
+      const nodesToSave = data?.nodes || currentNodes;
+      const edgesToSave = data?.edges || currentEdges;
 
-  // Обработчик обновления схемы из ValidationPanel
-  const handleSchemaUpdate = useCallback((updatedNodes: Node[], updatedEdges: Edge[]) => {
-    setNodes(updatedNodes);
-    setEdges(updatedEdges);
-  }, [setNodes, setEdges]);
+      // Валидируем схему перед сохранением
+      const validator = new SchemaValidator(nodesToSave, edgesToSave);
+      const validation = validator.validate();
 
-  const onNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
-    setSelectedNode(node);
-  }, []);
-
-  const onPaneClick = useCallback(() => {
-    setSelectedNode(null);
-  }, []);
-
-
-
-  const onDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-  }, []);
-
-  const onDrop = useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-
-      const reactFlowBounds = reactFlowWrapper.current?.getBoundingClientRect();
-      const type = event.dataTransfer.getData('application/reactflow');
-
-      if (typeof type === 'undefined' || !type || !reactFlowBounds) {
+      if (!validation.isValid) {
+        const errorMessages = validation.errors.map((e: any) => `• ${e.message}`).join('\n');
+        showError('Ошибки в схеме бота', errorMessages);
         return;
       }
 
-      const position = reactFlowInstance?.project({
-        x: event.clientX - reactFlowBounds.left,
-        y: event.clientY - reactFlowBounds.top,
-      });
+      // Показываем предупреждения, но позволяем сохранить
+      if (validation.warnings.length > 0) {
+        const warningMessages = validation.warnings.map((w: any) => `• ${w.message}`).join('\n');
+        showWarning('Предупреждения в схеме', warningMessages);
+      }
 
-      const newNode: Node = {
-        id: `${type}-${Date.now()}`,
-        type,
-        position,
-        data: getDefaultNodeData(type),
+      // Извлекаем данные модулей
+      const moduleData = DataAdapter.extractModuleData(nodesToSave, edgesToSave, data?.colorZones);
+
+      // Конвертируем обратно в формат приложения
+      const botConfiguration = DataAdapter.convertFromIntegratedFormat(
+        nodesToSave,
+        edgesToSave,
+        moduleData
+      );
+
+      // Проверяем совместимость с системой выполнения
+      const compatibility = DataAdapter.validateRuntimeCompatibility(botConfiguration);
+      if (!compatibility.isCompatible) {
+        console.warn('Проблемы совместимости:', compatibility.issues);
+        showWarning('Предупреждения совместимости', compatibility.issues.join('\n'));
+      }
+
+      const botData = {
+        id: botId,
+        name: state.currentBot?.name || 'Обновленный бот',
+        description: state.currentBot?.description || 'Создан в модульном редакторе',
+        status: state.currentBot?.status || 'draft' as const,
+        configuration: {
+          ...botConfiguration,
+          variables: state.currentBot?.configuration?.variables || {},
+          settings: state.currentBot?.configuration?.settings || {}
+        }
       };
 
-      setNodes((nds) => nds.concat(newNode));
-    },
-    [reactFlowInstance, setNodes]
-  );
+      // Сохраняем бота
+      await save(
+        () => saveBot(botId, botData),
+        {
+          onSuccess: () => {
+            showSuccess('Успешно сохранено', 'Бот сохранен с использованием модульного редактора');
+            console.log(`Бот ${botId} сохранен успешно`);
+          },
+          onError: (error: any) => {
+            console.error('Ошибка сохранения:', error);
+          }
+        }
+      );
 
-  const getDefaultNodeData = (type: string) => {
-    switch (type) {
-      case 'trigger-message':
-        return {
-          label: 'Сообщение',
-          triggerType: 'text',
-          icon: '📨',
-          color: '#3b82f6'
-        };
-      case 'action-send-message':
-        return {
-          label: 'Отправить сообщение',
-          actionType: 'send',
-          icon: '💬',
-          color: '#10b981',
-          message: 'Привет!'
-        };
-      case 'condition-text':
-        return {
-          label: 'Проверка текста',
-          conditionType: 'contains',
-          icon: '🔍',
-          color: '#f59e0b',
-          condition: 'содержит',
-          value: ''
-        };
-      default:
-        return { label: 'Узел' };
+    } catch (error) {
+      console.error('Ошибка при сохранении:', error);
+      showError('Ошибка сохранения', 'Произошла ошибка при сохранении бота');
     }
-  };
-
-  const handleSave = async () => {
-    console.log('handleSave called, botId:', botId);
-    if (!botId) {
-      console.log('No botId, returning');
-      return;
-    }
-    
-    // Валидируем схему перед сохранением с помощью новой системы валидации
-    const validator = new SchemaValidator(nodes, edges);
-    const validation = validator.validate();
-    
-    if (!validation.isValid) {
-      const errorMessages = validation.errors.map((e: any) => `• ${e.message}`).join('\n');
-      alert(`Ошибки в схеме:\n${errorMessages}`);
-      setIsValidationPanelVisible(true);
-      return;
-    }
-
-    // Показываем предупреждения, но позволяем сохранить
-    if (validation.warnings.length > 0) {
-      const warningMessages = validation.warnings.map((w: any) => `• ${w.message}`).join('\n');
-      const proceed = confirm(`Предупреждения в схеме:\n${warningMessages}\n\nПродолжить сохранение?`);
-      if (!proceed) {
-        setIsValidationPanelVisible(true);
-        return;
-      }
-    }
-
-    const botData = {
-      id: botId,
-      name: state.currentBot?.name || 'Обновленный бот',
-      description: state.currentBot?.description || 'Создан в визуальном редакторе',
-      status: state.currentBot?.status || 'draft' as const,
-      configuration: {
-        nodes: nodes.map(node => ({
-          id: node.id,
-          type: node.type,
-          position: node.position,
-          data: node.data
-        })),
-        edges: edges.map(edge => ({
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          sourceHandle: edge.sourceHandle,
-          targetHandle: edge.targetHandle
-        })),
-        variables: state.currentBot?.configuration?.variables || {},
-        settings: state.currentBot?.configuration?.settings || {}
-      }
-    };
-
-    console.log('Calling saveBot with:', botData);
-    await saveBot(botId, botData);
-  };
+  }, [botId, currentNodes, currentEdges, state.currentBot, save, saveBot, showError, showWarning, showSuccess]);
 
   return (
     <div className={styles.editor}>
@@ -251,16 +222,21 @@ const Editor: React.FC = () => {
         </div>
         <div className={styles.headerRight}>
           <button 
-            onClick={handleSave}
-            className={`${styles.saveButton} ${styles[saveStatus]}`}
-            disabled={saveStatus === 'saving'}
+            onClick={() => handleSave()}
+            className={`${styles.saveButton} ${isSaving ? styles.saving : styles[saveStatus]}`}
+            disabled={isSaving || saveStatus === 'saving'}
           >
-            {saveStatus === 'saving' && '⏳ Сохранение...'}
-            {saveStatus === 'saved' && '✅ Сохранено'}
-            {saveStatus === 'error' && '❌ Ошибка'}
-            {saveStatus === 'idle' && '💾 Сохранить'}
+            {isSaving && (
+              <>
+                <InlineSpinner size="small" />
+                <span style={{ marginLeft: '8px' }}>Сохранение...</span>
+              </>
+            )}
+            {!isSaving && saveStatus === 'saved' && '✅ Сохранено'}
+            {!isSaving && saveStatus === 'error' && '❌ Ошибка'}
+            {!isSaving && saveStatus === 'idle' && '💾 Сохранить'}
           </button>
-          {saveMessage && (
+          {saveMessage && !isSaving && (
             <span className={`${styles.saveMessage} ${styles[saveStatus]}`}>
               {saveMessage}
             </span>
@@ -269,69 +245,30 @@ const Editor: React.FC = () => {
       </header>
 
       <div className={styles.editorContent}>
-        <NodeLibrary
-          onNodeAdd={(nodeType) => {
-            const newNode: Node = {
-              id: `${nodeType}-${Date.now()}`,
-              type: nodeType,
-              position: { x: Math.random() * 400 + 100, y: Math.random() * 400 + 100 },
-              data: getDefaultNodeData(nodeType),
-            };
-            setNodes((nds) => nds.concat(newNode));
-          }}
-        />
-
-        <div className={styles.flowContainer} ref={reactFlowWrapper}>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onNodeClick={onNodeClick}
-            onPaneClick={onPaneClick}
-            onInit={setReactFlowInstance}
-            onDrop={onDrop}
-            onDragOver={onDragOver}
-            nodeTypes={nodeTypes}
-            nodesDraggable={true}
-            nodesConnectable={true}
-            elementsSelectable={true}
-            panOnDrag={true}
-            zoomOnScroll={true}
-            zoomOnPinch={true}
-            preventScrolling={false}
-            fitView
-            fitViewOptions={{ padding: 0.2 }}
-          >
-            <Controls />
-            <MiniMap />
-            <Background variant={BackgroundVariant.Dots} gap={12} size={1} />
-          </ReactFlow>
-        </div>
-
-        <PropertyPanel
-          selectedNode={selectedNode}
-          onNodeUpdate={(nodeId, data) => {
-            setNodes((nds) =>
-              nds.map((node) =>
-                node.id === nodeId ? { ...node, data: { ...node.data, ...data } } : node
-              )
-            );
-          }}
-        />
-
-        {/* Панель валидации */}
-        {isValidationPanelVisible && (
-          <ValidationPanel
-            nodes={nodes}
-            edges={edges}
-            onClose={() => setIsValidationPanelVisible(false)}
-            onSchemaUpdate={handleSchemaUpdate}
-          />
+        {!isDataLoaded ? (
+          <div className={styles.loadingContainer}>
+            <InlineSpinner size="medium" />
+            <p>Загрузка модульного редактора...</p>
+          </div>
+        ) : (
+          <IntegratedEditorErrorBoundary>
+            <Suspense fallback={
+              <div className={styles.loadingContainer}>
+                <InlineSpinner size="medium" />
+                <p>Инициализация IntegratedEditor...</p>
+              </div>
+            }>
+              <IntegratedEditor
+                initialNodes={initialNodes}
+                initialEdges={initialEdges}
+                onNodesChange={handleNodesChange}
+                onEdgesChange={handleEdgesChange}
+                onSave={handleSave}
+                className={styles.integratedEditor}
+              />
+            </Suspense>
+          </IntegratedEditorErrorBoundary>
         )}
-
-
       </div>
     </div>
   );
